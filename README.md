@@ -5,6 +5,10 @@
 
 ## 预览
 
+![chat](screenshot/chat.png)
+
+![upload](screenshot/preview.png)
+
 ## 环境要求
 
 开发版本： Node 18.15.0 + Vue 3

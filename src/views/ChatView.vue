@@ -6,6 +6,22 @@ import {useScroll} from './hooks/useScroll'
 import VuePdfApp from "vue3-pdf-app"
 import "vue3-pdf-app/dist/icons/main.css"
 import {encode} from 'gpt-tokenizer'
+import {createApp} from 'vue';
+import VMdPreview from '@kangc/v-md-editor/lib/preview';
+import '@kangc/v-md-editor/lib/style/preview.css';
+import githubTheme from '@kangc/v-md-editor/lib/theme/github.js';
+import '@kangc/v-md-editor/lib/theme/style/github.css';
+
+// highlightjs
+import hljs from 'highlight.js';
+
+VMdPreview.use(githubTheme, {
+  Hljs: hljs,
+});
+
+const app = createApp(/*...*/);
+
+app.use(VMdPreview);
 
 
 const {scrollRef, scrollToBottom} = useScroll()
@@ -140,8 +156,6 @@ const chunks = ref([])
 const audioURL = ref('')
 let stream
 
-async function asr() {
-}
 
 onMounted(async () => {
   try {
@@ -257,7 +271,7 @@ var fileName = ref()
 var fileSize = ref<number>(0)
 var formattedFileSize = ref<string>('0B')
 var fileUploadCard = ref<boolean>(false)
-
+const isPdf = ref(true)
 var fileContent = ref()
 
 
@@ -274,6 +288,20 @@ function handleUpload(e: Event) {
 
   // Set file upload style
   fileName.value = target.files[0].name
+  let fileExtension = fileName.value.split('.').pop();
+
+  if (fileExtension == "pdf") {
+    isPdf.value = true
+    pdfFile.value = URL.createObjectURL(target.files[0])
+  } else {
+    isPdf.value = false
+    const fileReader = new FileReader();
+    fileReader.onload = (e: any) => {
+      markdown.value = e.target.result
+      console.log(e.target.result) // 文件文本字符串
+    }
+    fileReader.readAsText(target.files[0]);
+  }
   fileSize.value = target.files[0].size
   formatFileSize()
 
@@ -281,39 +309,22 @@ function handleUpload(e: Event) {
   showTab.value = 'nav-tab-doc'
   tabWidth.value = 'width: 60%'
 
-  pdfFile.value = URL.createObjectURL(target.files[0])
 
   // Upload file and extract content
   const formData = new FormData()
-  formData.append('doc', target.files[0])
+  formData.append('doc', target.files[0], fileName.value)
+  formData.append("session_id", uuid)
 
   fetch("http://127.0.0.1:5000/upload_file", {
     method: 'POST',
     body: formData,
+  }).then(res => {
+    console.log(res)
+    prompt.value = "上传了文件" + fileName.value
+    onConversation()
   })
-      .then(response => response.text())
-      .catch(error => console.error('Error:', error))
-      .then(function (docContent) {
-        if (typeof docContent !== 'string') {
-          alert("Failed to extract file content")
-          return
-        }
 
-        const tokens = encode(docContent)
 
-        if (tokens.length > 4096) {
-          alert("Exceeded maximum token limit of 4096")
-          fileName.value = ''
-          fileSize.value = 0
-          formattedFileSize.value = '0B'
-        } else {
-          // Set the extracted content
-          fileContent.value = docContent
-
-          // Show file upload card
-          fileUploadCard.value = true
-        }
-      })
 }
 
 function handleBackChat() {
@@ -595,8 +606,11 @@ async function read_aloud(text: string) {
             <li class="header d-flex justify-content-between ps-3 pe-3 mb-1">
               <span>PREVIEW</span>
             </li>
-            <li>
+            <li v-if="isPdf">
               <vue-pdf-app style="height: 100vh;" :config="config" :pdf="pdfFile"></vue-pdf-app>
+            </li>
+            <li v-if="!isPdf">
+              <v-md-preview :text="markdown"></v-md-preview>
             </li>
           </ul>
         </div>
@@ -718,7 +732,8 @@ async function read_aloud(text: string) {
                     </div>
                     <div class="input-group-append">
                       <span class="input-group-text border-0">
-                        <input type="file" accept="application/pdf" id="fileInput" ref="file" @change="handleUpload"
+                        <input type="file" accept="application/pdf, .md" id="fileInput" ref="file"
+                               @change="handleUpload"
                                style="display:none">
                         <button class="btn btn-sm btn-link text-muted" data-toggle="tooltip"
                                 @click="($refs.file as HTMLInputElement).click()" title="" type="button"
