@@ -35,6 +35,8 @@ let pdfFile = ref<string>("")
 
 let markdown = ref<string>("# 你好")
 
+let autoRead = ref<boolean>(false)
+
 const config = ref<{}>({
   sidebar: true,
   toolbar: {
@@ -86,6 +88,7 @@ interface Message {
       fileSize: number;
     }[];
   };
+  reading: boolean
   loading: boolean;
   receive?: {
     message?: {
@@ -102,6 +105,7 @@ var messageList = ref<Message[]>([]);
 var ttt = "不好意思，出现了一些问题"
 
 let conversations = window.localStorage.getItem("chatStore")
+
 if (conversations) {
   conversationList.value = JSON.parse(conversations)
 }
@@ -111,7 +115,7 @@ if (!uuid || uuid === '0') {
   uuid = Date.now().toString()
 
   // Initialize empty conversation
-  if (!conversations) {
+  if (!conversations || conversations == "[]") {
     conversationList.value.push({
       title: 'New Chat',
       uuid: uuid,
@@ -146,7 +150,6 @@ if (!uuid || uuid === '0') {
       item.active = false
     }
   })
-
   scrollToBottom()
 }
 
@@ -216,8 +219,22 @@ onUnmounted(() => {
 })
 
 
+function getCurrentConversation() {
+  for (let i = 0; i < conversationList.value.length; i++) {
+    if (conversationList.value[i].uuid == uuid) {
+      return conversationList.value[i]
+    }
+  }
+}
+
 // Set active conversation
 function handleAdd() {
+
+  for (let i = 0; i < conversationList.value.length; i++) {
+    if (!conversationList.value[i].isEdit) {
+      return
+    }
+  }
   // Reset the message record of the new conversation
   messageList.value = []
 
@@ -381,6 +398,7 @@ async function onConversation() {
       ],
     },
     loading: true,
+    reading: false
   });
 
   scrollToBottom()
@@ -484,6 +502,18 @@ async function onConversation() {
       headers: headers,
       body: JSON.stringify(save_data)
     })
+    if (autoRead.value) {
+      await read_aloud(messageList.value[messageList.value.length - 1])
+    }
+    let conversation = getCurrentConversation()
+    if (conversation.title == "New Chat") {
+      console.log(uuid)
+      conversation.title = message
+    }
+    conversation.lastChatContent = messageList.value[messageList.value.length - 1].receive.message[0].content
+    conversation.isEdit = true
+
+    window.localStorage.setItem("chatStore", JSON.stringify(conversationList.value))
 
   } catch (e) {
     console.log(e)
@@ -510,12 +540,20 @@ function handleDele(selectedUuid: string) {
       messageList.value = []
     }
   }
+
+  fetch('http://127.0.0.1:5000/delete_chat', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({"session_id": selectedUuid})
+  })
+
 }
 
-async function read_aloud(text: string) {
+async function read_aloud(item: Message) {
+  item.reading = true
   let data = {
     'cha_name': '胡桃(测试)', 'character_emotion': 'default',
-    'text': text,
+    'text': item.receive.message[0].content,
     'text_language': '多语种混合', 'batch_size': 10, 'speed': 1, 'top_k': 6, 'top_p': 0.8,
     'temperature': 0.8,
     'stream': 'False', 'save_temp': 'True'
@@ -545,12 +583,39 @@ async function read_aloud(text: string) {
   audio.style.display = "none";
   audio.src = audioUrl; // 指定链接
   audio.play()
+
+  item.reading = false
 }
+
 
 </script>
 
 <template>
   <div id="layout" class="theme-cyan">
+    <!-- Sidebar -->
+    <div class="navigation navbar justify-content-center py-xl-4 py-md-3 py-0 px-3">
+      <a href="#" title="TalkWithLLM-UI" class="brand">
+        <svg class="logo" viewBox="0 0 128 128" width="24" height="24" data-v-c0161dce="">
+          <path fill="#42b883" d="M78.8,10L64,35.4L49.2,10H0l64,110l64-110C128,10,78.8,10,78.8,10z"
+                data-v-c0161dce=""></path>
+          <path fill="#35495e" d="M78.8,10L64,35.4L49.2,10H25.6L64,76l38.4-66H78.8z" data-v-c0161dce=""></path>
+        </svg>
+      </a>
+      <div class="nav flex-md-column nav-pills flex-grow-1" role="tablist" aria-orientation="vertical">
+        <a class="mb-xl-3 mb-md-2 nav-link active  d-none d-sm-block flex-grow-1" data-toggle="pill" href="#"
+           role="tab">
+          <i class="zmdi zmdi-comment-alt"></i> <!-- Layers -->
+        </a>
+
+        <a class="mt-xl-3 mt-md-2 nav-link light-dark-toggle" href="#">
+          <i class="zmdi zmdi-brightness-2"></i> <!-- Light/Dark Mode -->
+          <input class="light-dark-btn" type="checkbox">
+        </a>
+        <a class="mt-xl-3 mt-md-2 nav-link d-none d-sm-block" href="#" role="tab">
+          <i class="zmdi zmdi-settings"></i> <!-- Settings -->
+        </a>
+      </div>
+    </div>
     <!-- Sidebar -->
     <div class="sidebar border-end py-xl-4 py-3 px-xl-4 px-3" :style="tabWidth">
       <div class="tab-content">
@@ -679,10 +744,11 @@ async function read_aloud(text: string) {
                       <v-md-preview
                           :text="item.receive.message?item.receive.message[0].content:ttt"></v-md-preview>
                     </div>
-                    &nbsp
-                    <button type="submit" class="btn btn-primary" v-if="!recording"
-                            @click="read_aloud(item.receive.message?item.receive.message[0].content:ttt)">
-                      <i class="zmdi zmdi-play zmdi-hc-lg"></i>
+                    &nbsp&nbsp
+                    <button type="submit" class="btn btn-primary rounded-circle" v-if="!recording"
+                            @click="read_aloud(item)">
+                      <i v-if="!item.reading" class="zmdi zmdi-play zmdi-hc-lg"></i>
+                      <i v-if="item.reading" class="zmdi  zmdi-rotate-right zmdi-hc-spin"></i>
                     </button>
                   </div>
                 </div>
@@ -747,13 +813,15 @@ async function read_aloud(text: string) {
                         <button type="submit" class="btn btn-primary" :disabled="buttonDisabled" @click="handleSubmit">
                           <i class="zmdi zmdi-mail-send"></i>
                         </button>
-                        &nbsp
+                        &nbsp&nbsp&nbsp
                         <button type="submit" class="btn btn-primary" v-if="!recording" @click="startRecording">
                           <i class="zmdi zmdi-mic zmdi-hc-lg"></i>
                         </button>
                          <button type="submit" class="btn btn-primary" v-if="recording" @click="stopRecording">
                           <i class="zmdi zmdi-mic-off zmdi-hc-lg"></i>
                         </button>
+                        &nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp
+                        <input type="checkbox" name="autoRead" class="c_checkbox" v-model="autoRead">自动播放回复
                       </span>
                     </div>
                   </div>
